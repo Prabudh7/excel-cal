@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Excel Formula Processor (Unlimited Variables) — Fixed Clipboard</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        :root{
+            --bg:#f4f7fb;
+            --card:#ffffff;
+            --accent:#2b7cff;
+            --muted:#6b7280;
+            --success:#10b981;
+            --danger:#ef4444;
+            font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+        }
+        *{box-sizing:border-box}
+        body{
+            margin:24px; background:linear-gradient(180deg,#eef6ff 0%,var(--bg) 100%); color:#0f172a;
+        }
+        .wrap{
+            max-width:980px; margin:0 auto; background:var(--card); border-radius:12px; box-shadow:0 8px 30px rgba(11,15,30,0.08); padding:22px;
+        }
+        header{display:flex;gap:16px;align-items:center}
+        header h1{font-size:20px;margin:0}
+        .controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:18px}
+        label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+        input[type=file]{padding:8px}
+        .row{display:flex;gap:12px;align-items:center}
+        select,input[type=text]{width:100%;padding:8px 10px;border:1px solid #e6edf6;border-radius:8px}
+        .actions{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+        button{background:var(--accent);color:white;padding:10px 14px;border-radius:10px;border:0;cursor:pointer;font-weight:600}
+        button.secondary{background:transparent;color:var(--accent);border:1px solid rgba(43,124,255,0.12)}
+        .hint{margin-top:14px;font-size:13px;color:var(--muted)}
+        .output-box{margin-top:16px;padding:12px;background:#0f172a;color:#e6eefc;border-radius:8px;min-height:80px}
+        pre{white-space:pre-wrap;margin:0;font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, monospace}
+        .footer{display:flex;justify-content:space-between;align-items:center;margin-top:14px}
+        .small{font-size:13px;color:var(--muted)}
+        .pill{background:#eef2ff;padding:6px 10px;border-radius:999px;font-size:13px;color:var(--accent)}
+        .example{background:linear-gradient(90deg,#ffffff, #fbfdff);border-radius:8px;padding:10px;margin-top:12px;border:1px dashed #dbeafe}
+        .tests{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+        .test-pill{background:#f1f5f9;color:#0f172a;padding:6px 10px;border-radius:999px;border:1px solid #e2e8f0;font-size:13px}
+        .modal{position:fixed;inset:0;background:rgba(2,6,23,0.6);display:flex;align-items:center;justify-content:center;padding:20px}
+        .modal-card{background:white;border-radius:12px;max-width:760px;width:100%;padding:18px}
+        .modal textarea{width:100%;height:180px;padding:10px;border-radius:8px;border:1px solid #e6edf6}
+        @media (max-width:640px){.controls{grid-template-columns:1fr}.footer{flex-direction:column;gap:8px;align-items:flex-start}}
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <header>
+        <div class="logo">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="1" y="3" width="22" height="18" rx="3" fill="#2B7CFF"/><path d="M7 9h10M7 13h6" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <div>
+            <h1>Excel Formula Processor</h1>
+            <div class="small">Upload an Excel file, write a formula using <code>a, b, c, d ...</code> and get calculated results.</div>
+        </div>
+    </header>
+
+    <div class="controls" style="margin-top:18px">
+        <div>
+            <label>Excel file</label>
+            <input id="excelFile" type="file" accept=".xlsx,.xls" />
+        </div>
+
+        <div>
+            <label>Input direction</label>
+            <select id="inputDirection">
+                <option value="row">Row — variables left → right</option>
+                <option value="col">Column — variables top → bottom</option>
+            </select>
+        </div>
+
+        <div style="grid-column:1 / -1;margin-top:6px">
+            <label>Formula (use a, b, c, d ...)</label>
+            <input id="formula" type="text" placeholder="Example: (a + b + c^2)^0.5 or a*b + c + d" />
+        </div>
+
+    </div>
+
+    <div class="actions">
+        <button id="processBtn">Process</button>
+        <button id="sampleBtn" class="secondary">Load Example 1 (Rows)</button>
+        <button id="sampleBtn2" class="secondary">Load Example 2 (Rows)</button>
+        <button id="sampleBtn3" class="secondary">Load Example 3 (Column)</button>
+        <button id="copyBtn" class="secondary">Copy Output</button>
+        <button id="downloadBtn" class="secondary">Download CSV</button>
+    </div>
+
+    <div class="hint">Rules: use variables <code>a, b, c, d, ...</code>. Use + - * / and ^ for power. Parentheses are supported. Non-numeric cells treated as 0.</div>
+
+    <div class="example">
+        <strong>Example sheet (rows):</strong>
+        <pre>1  2  4
+2  4  16
+9  9  9</pre>
+        <div class="small">Formula: <code>(a+b+c^2)^0.5</code> → Output: <code>5, 10, 21</code></div>
+
+        <div class="tests">
+            <div class="test-pill">Test 1: Rows — <code>(a+b+c^2)^0.5</code> → <code>5,10,21</code></div>
+            <div class="test-pill">Test 2: Rows — <code>a*b</code> on [[3,4],[6,8]] → <code>12,48</code></div>
+            <div class="test-pill">Test 3: Column — <code>a+b</code> on [1,2,3,4] → <code>3,5,7</code></div>
+        </div>
+    </div>
+
+    <h3 style="margin-top:18px">Output</h3>
+    <div id="outputBox" class="output-box"><pre id="output"></pre></div>
+
+    <div class="footer">
+        <div class="small">Built to support unlimited variables (a..z). Uses the first sheet of the workbook.</div>
+        <div class="pill" id="status">Ready</div>
+    </div>
+</div>
+
+<!-- Modal (hidden until needed) -->
+<div id="manualCopyModal" style="display:none" class="modal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+        <h3 style="margin-top:0">Clipboard blocked — manual copy</h3>
+        <p class="small">The environment blocked programmatic clipboard access. Use the textarea below (Ctrl+C / ⌘+C) to copy the results manually, or click <strong>Download CSV</strong>.</p>
+        <textarea id="manualCopyArea" readonly></textarea>
+        <div style="display:flex;gap:8px;margin-top:10px;justify-content:flex-end">
+            <button id="selectAllBtn" class="secondary">Select All</button>
+            <button id="closeModalBtn" class="secondary">Close</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const processBtn = document.getElementById('processBtn');
+    const sampleBtn = document.getElementById('sampleBtn');
+    const sampleBtn2 = document.getElementById('sampleBtn2');
+    const sampleBtn3 = document.getElementById('sampleBtn3');
+    const copyBtn = document.getElementById('copyBtn');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const excelFile = document.getElementById('excelFile');
+    const formulaInput = document.getElementById('formula');
+    const directionInput = document.getElementById('inputDirection');
+    const outputEl = document.getElementById('output');
+    const statusEl = document.getElementById('status');
+
+    const manualCopyModal = document.getElementById('manualCopyModal');
+    const manualCopyArea = document.getElementById('manualCopyArea');
+    const selectAllBtn = document.getElementById('selectAllBtn');
+    const closeModalBtn = document.getElementById('closeModalBtn');
+
+    function status(text){ statusEl.textContent = text; }
+
+    // Sample dataset 1: original example
+    sampleBtn.addEventListener('click', ()=>{
+        const data = [[1,2,4],[2,4,16],[9,9,9]];
+        directionInput.value = 'row';
+        formulaInput.value = '(a + b + c^2)^0.5';
+        processJsonData(data);
+    });
+
+    // Sample dataset 2: multiplication test
+    sampleBtn2.addEventListener('click', ()=>{
+        const data = [[3,4],[6,8]];
+        directionInput.value = 'row';
+        formulaInput.value = 'a*b';
+        processJsonData(data);
+    });
+
+    // Sample dataset 3: column test
+    sampleBtn3.addEventListener('click', ()=>{
+        const data = [[1],[2],[3],[4]];
+        directionInput.value = 'col';
+        formulaInput.value = 'a + b';
+        processJsonData(data);
+    });
+
+    processBtn.addEventListener('click', ()=>{
+        if (!excelFile.files.length){ alert('Please upload an Excel file (or use Load Example Data).'); return; }
+        status('Reading file...');
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const data = new Uint8Array(e.target.result);
+            const workbook = XLSX.read(data, {type:'array'});
+            const sheetName = workbook.SheetNames[0];
+            const sheet = workbook.Sheets[sheetName];
+            const json = XLSX.utils.sheet_to_json(sheet, {header:1});
+            processJsonData(json);
+        };
+        reader.readAsArrayBuffer(excelFile.files[0]);
+    });
+
+    // Improved clipboard handling: try navigator.clipboard (async) then fallback to execCommand, then manual modal
+    copyBtn.addEventListener('click', async ()=>{
+        const txt = outputEl.textContent || '';
+        if (!txt.trim()) return alert('No output to copy');
+
+        // First attempt: modern clipboard API (must be called in user gesture; we are inside click handler)
+        try{
+            if (navigator.clipboard && navigator.clipboard.writeText){
+                await navigator.clipboard.writeText(txt);
+                alert('Copied output to clipboard');
+                return;
+            }
+        }catch(err){
+            console.warn('navigator.clipboard.writeText failed:', err);
+        }
+
+        // Fallback: legacy execCommand('copy') using a temporary textarea
+        try{
+            const ta = document.createElement('textarea');
+            // readonly makes mobile browsers not show keyboard
+            ta.setAttribute('readonly', '');
+            ta.value = txt;
+            ta.style.position = 'absolute';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            const selection = document.getSelection();
+            const range = document.createRange();
+            range.selectNodeContents(ta);
+            selection.removeAllRanges();
+            selection.addRange(range);
+
+            const ok = document.execCommand('copy');
+            // clean up
+            selection.removeAllRanges();
+            document.body.removeChild(ta);
+
+            if (ok){
+                alert('Copied output to clipboard (fallback)');
+                return;
+            }
+        }catch(err){
+            console.warn('execCommand fallback failed:', err);
+        }
+
+        // Last resort: open modal with text selected for manual copy
+        manualCopyArea.value = txt;
+        manualCopyModal.style.display = 'flex';
+        // select text for convenience
+        manualCopyArea.focus();
+        manualCopyArea.select();
+    });
+
+    selectAllBtn.addEventListener('click', ()=>{
+        manualCopyArea.focus();
+        manualCopyArea.select();
+    });
+    closeModalBtn.addEventListener('click', ()=>{ manualCopyModal.style.display = 'none'; });
+
+    downloadBtn.addEventListener('click', ()=>{
+        const txt = outputEl.textContent || '';
+        if (!txt.trim()) return alert('No output to download');
+        const blob = new Blob([txt],{type:'text/csv'});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = 'results.csv'; a.click(); URL.revokeObjectURL(url);
+    });
+
+    // Core processor
+    function processJsonData(json){
+        const dir = directionInput.value;
+        const rawFormula = formulaInput.value.trim();
+        if (!rawFormula){ alert('Please enter a formula'); status('Missing formula'); return; }
+        status('Processing...');
+
+        // convert ^ to ** for JS power operator
+        const expr = rawFormula.replace(/\^/g, '**');
+
+        // Find single-letter variable tokens (a..z) only as whole words to avoid matching letters from 'Math' etc.
+        const varMatches = expr.match(/\b[a-zA-Z]\b/g) || [];
+        const uniqueVars = Array.from(new Set(varMatches.map(v=>v.toLowerCase())));
+
+        // Determine how many variables are required (highest letter -> a..highest)
+        let varCount = 1;
+        if (uniqueVars.length){
+            const highestVarCode = Math.max(...uniqueVars.map(c=>c.charCodeAt(0)));
+            varCount = Math.max(1, highestVarCode - 96); // 'a'->1
+            if (varCount > 26) varCount = 26; // safety cap to a..z
+        }
+
+        // build parameter list ['a','b',...]
+        const params = Array.from({length:varCount},(_,i)=>String.fromCharCode(97+i));
+
+        // Create function in isolated scope. Note: this runs arbitrary JS expressions — keep that in mind.
+        let func;
+        try{
+            // expose Math to the expression by requiring user to reference Math.* if needed.
+            func = new Function(...params, `return (${expr});`);
+        } catch(err){
+            alert('Error in formula syntax: ' + err.message);
+            status('Formula error');
+            return;
+        }
+
+        const results = [];
+
+        if (dir === 'row'){
+            for (let r=0;r<json.length;r++){
+                const row = json[r] || [];
+                // skip completely empty rows
+                if (row.length === 0 || row.every(cell => cell === undefined || cell === null || String(cell).trim() === '')) continue;
+                const args = [];
+                for (let i=0;i<varCount;i++){
+                    const val = Number(row[i]);
+                    args.push(isNaN(val) ? 0 : val);
+                }
+                try{
+                    const out = func(...args);
+                    results.push(out);
+                }catch(e){
+                    console.warn('Evaluation error on row', r, e);
+                    results.push('Error');
+                }
+            }
+        } else {
+            // column: treat first column as data and evaluate starting at each index
+            const colData = json.map(r => (r && r[0] !== undefined) ? r[0] : 0);
+            for (let start=0; start<colData.length; start++){
+                // Skip if remaining values are all blanks
+                const remaining = colData.slice(start, start+varCount);
+                if (remaining.length === 0 || remaining.every(c => c === undefined || c === null || String(c).trim() === '')) continue;
+                const args = [];
+                for (let i=0;i<varCount;i++){
+                    const val = Number(colData[start + i]);
+                    args.push(isNaN(val) ? 0 : val);
+                }
+                try{
+                    results.push(func(...args));
+                } catch(e){
+                    console.warn('Evaluation error on column start', start, e);
+                    results.push('Error');
+                }
+            }
+        }
+
+        outputEl.textContent = results.join('\n');
+        status('Done');
+    }
+</script>
+</body>
+</html>
